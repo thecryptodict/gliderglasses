@@ -1,331 +1,172 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Futuristic PFP Generator</title>
-    <style>
-        /* --- FUTURISTIC STYLING (CSS) --- */
-        :root {
-            --primary-color: #98FB98; /* Mint Green */
-            --secondary-color: #A020F0; /* Purple Accent */
-            --bg-color: #121212;
-            --font: 'Arial', sans-serif;
-            --border-glow: 0 0 8px var(--primary-color);
-        }
+import React, { useState, useRef, useCallback } from 'react';
+import { Stage, Layer, Image, Transformer } from 'react-konva';
+import Goggles from './Goggles';
 
-        body {
-            background-color: var(--bg-color);
-            color: var(--primary-color);
-            font-family: var(--font);
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            min-height: 100vh;
-            margin: 0;
-            overflow: hidden;
-            flex-direction: column;
-        }
+// A simple hook to load the profile picture image
+const useImage = (url) => {
+  const [image, setImage] = useState(null);
+  React.useEffect(() => {
+    const img = new window.Image();
+    img.src = url;
+    img.onload = () => {
+      setImage(img);
+    };
+  }, [url]);
+  return image;
+};
 
-        .container {
-            width: 90%;
-            max-width: 600px;
-            padding: 30px;
-            border: 2px solid var(--primary-color);
-            box-shadow: var(--border-glow);
-            border-radius: 10px;
-            background-color: #1a1a1a;
-            position: relative;
-        }
+// Initial scale for the goggles
+const INITIAL_SCALE = 1.0; 
 
-        /* --- PFP DISPLAY AREA --- */
-        .pfp-area {
-            width: 300px;
-            height: 300px;
-            border-radius: 50%;
-            background-color: #333;
-            margin: 20px auto;
-            position: relative;
-            overflow: hidden;
-            border: 5px solid var(--secondary-color);
-            box-shadow: 0 0 15px var(--secondary-color);
-        }
+function App() {
+  const [gogglesScale, setGogglesScale] = useState(INITIAL_SCALE);
+  const [gogglesX, setGogglesX] = useState(300);
+  const [gogglesY, setGogglesY] = useState(150);
+  const [selectedShapeName, setSelectedShapeName] = useState(null);
+  
+  const stageRef = useRef(null);
+  const gogglesRef = useRef(null);
+  const trRef = useRef(null);
+  
+  // Placeholder image URL - replace with your default PFP background
+  const pfpImage = useImage('https://via.placeholder.com/600x600?text=Your+PFP+Base+Image');
 
-        /* --- GOGGLE/AVATAR BASE --- */
-        .avatar-goggles {
-            width: 100%;
-            height: 100%;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-        }
+  // Stage dimensions (typical PFP size)
+  const STAGE_WIDTH = 600;
+  const STAGE_HEIGHT = 600;
+
+  // Handle stage clicks to manage transformer selection
+  const checkNode = (e) => {
+    // Check if the click was on the goggles shape
+    const clickedOnGoggles = e.target === gogglesRef.current;
+    
+    if (clickedOnGoggles) {
+      setSelectedShapeName('goggles');
+    } else {
+      setSelectedShapeName(null);
+    }
+  };
+  
+  // Attach/detach the transformer based on selection
+  React.useEffect(() => {
+    if (selectedShapeName === 'goggles' && trRef.current) {
+      // Attach the transformer to the Goggles node
+      trRef.current.nodes([gogglesRef.current]);
+      trRef.current.getLayer().batchDraw();
+    } else if (trRef.current) {
+      // Detach the transformer
+      trRef.current.nodes([]);
+      trRef.current.getLayer().batchDraw();
+    }
+  }, [selectedShapeName]);
+
+  // Handle drag end for position update
+  const handleDragEnd = (e) => {
+    setGogglesX(e.target.x());
+    setGogglesY(e.target.y());
+  };
+
+  // Handle scale/transform end
+  const handleTransformEnd = (e) => {
+    const node = gogglesRef.current;
+    
+    // Konva stores scale as a multiple (e.g., 2.5). 
+    // We update the component state with this new scale.
+    const newScale = node.scaleX();
+    
+    setGogglesScale(newScale);
+    // Update position after transformation
+    setGogglesX(node.x());
+    setGogglesY(node.y());
+
+    // Reset scale to 1 on the Konva node after storing the scale factor in state
+    // This makes the size parameter the 'true' scale.
+    node.scaleX(1);
+    node.scaleY(1);
+  };
+  
+  // Handle slider change for scale
+  const handleScaleChange = useCallback((e) => {
+    // Convert slider value (0-200) to a scale factor (0.5 to 2.5) for better control
+    const scaleFactor = 0.5 + (parseFloat(e.target.value) / 200) * 2;
+    setGogglesScale(scaleFactor);
+  }, []);
+  
+  const sliderValue = (gogglesScale - 0.5) / 2 * 200; // Reverse calculation for display
+
+  return (
+    <div className="pfp-container">
+      <h2>Custom Goggles PFP Generator</h2>
+      <p>Drag the goggles to position them. Use the corner dots to resize, or the slider below.</p>
+      
+      {/* Configuration Controls */}
+      <div className="controls">
+        <label htmlFor="goggles-scale">Goggles Size (0-200+):</label>
+        {/* Min scale 0.5, Max scale 2.5, corresponding to slider 0-200 */}
+        <input 
+          id="goggles-scale" 
+          type="range" 
+          min="0" 
+          max="200" 
+          step="1" 
+          value={sliderValue < 0 ? 0 : sliderValue > 200 ? 200 : sliderValue} 
+          onChange={handleScaleChange} 
+        />
+        <span>{Math.round(sliderValue)}</span>
+      </div>
+
+      {/* Konva Stage */}
+      <Stage 
+        width={STAGE_WIDTH} 
+        height={STAGE_HEIGHT} 
+        onClick={checkNode} 
+        ref={stageRef}
+        className="stage-border"
+      >
+        <Layer>
+          {/* Base PFP Image */}
+          {pfpImage && (
+            <Image 
+              image={pfpImage} 
+              width={STAGE_WIDTH} 
+              height={STAGE_HEIGHT} 
+            />
+          )}
+        </Layer>
         
-        /* A simple avatar head shape (for context) */
-        .avatar-head {
-            width: 80%;
-            height: 80%;
-            border-radius: 50%;
-            background: linear-gradient(135deg, #444, #222);
-            position: absolute;
-            top: 10%;
-            left: 10%;
-        }
+        <Layer>
+          {/* Custom Goggles Component */}
+          <Goggles 
+            ref={gogglesRef}
+            x={gogglesX}
+            y={gogglesY}
+            scaleX={gogglesScale}
+            scaleY={gogglesScale}
+            draggable
+            onDragEnd={handleDragEnd}
+            onTransformEnd={handleTransformEnd}
+          />
 
-        .goggles {
-            position: absolute;
-            top: 45%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            width: 80%;
-            height: 40%;
-            background-color: #555; /* Goggle frame */
-            border-radius: 10px;
-            box-shadow: 0 0 15px rgba(0, 0, 0, 0.5);
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            padding: 5px;
-        }
-
-        .goggle-lens {
-            width: 100%;
-            height: 100%;
-            background-color: var(--primary-color); /* LENS COLOR */
-            border-radius: 5px;
-            opacity: 0.85;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            overflow: hidden;
-        }
-        
-        /* --- LOGO STYLING --- */
-        .custom-logo {
-            fill: #000; /* Logo color on the lens */
-            position: absolute; /* Allows for drag/drop logic */
-            cursor: grab;
-            user-select: none;
-            /* Initial transform state for positioning */
-            transform: translate(0px, 0px) scale(1);
-        }
-
-        /* --- CONTROLS STYLING --- */
-        .controls {
-            margin-top: 20px;
-            padding-top: 20px;
-            border-top: 1px dashed var(--secondary-color);
-        }
-
-        .control-group {
-            margin-bottom: 20px;
-        }
-
-        label {
-            display: block;
-            margin-bottom: 5px;
-            font-weight: bold;
-            text-shadow: var(--border-glow);
-        }
-
-        input[type="range"] {
-            -webkit-appearance: none;
-            width: 100%;
-            height: 8px;
-            background: #333;
-            border-radius: 5px;
-            outline: none;
-            opacity: 0.7;
-            transition: opacity .2s;
-        }
-
-        input[type="range"]::-webkit-slider-thumb {
-            -webkit-appearance: none;
-            appearance: none;
-            width: 15px;
-            height: 15px;
-            border-radius: 50%;
-            background: var(--primary-color);
-            cursor: pointer;
-            box-shadow: var(--border-glow);
-        }
-        
-        .value-display {
-            font-size: 1.1em;
-            color: var(--secondary-color);
-            margin-left: 10px;
-        }
-        
-        /* --- BUTTONS --- */
-        button {
-            background-color: var(--bg-color);
-            color: var(--primary-color);
-            border: 1px solid var(--primary-color);
-            padding: 10px 20px;
-            font-size: 1em;
-            cursor: pointer;
-            border-radius: 5px;
-            box-shadow: var(--border-glow);
-            transition: all 0.3s ease;
-            margin-right: 10px;
-        }
-
-        button:hover {
-            background-color: var(--primary-color);
-            color: var(--bg-color);
-            box-shadow: 0 0 15px var(--primary-color);
-        }
-
-    </style>
-</head>
-<body>
-
-    <div class="container">
-        <h1>// PFP CONFIGURATOR_V1.1</h1>
-        
-        <div class="pfp-area" id="pfpArea">
-            <div class="avatar-head"></div>
-            <div class="goggles">
-                <div class="goggle-lens">
-                    <svg id="logoSvg" class="custom-logo" width="100%" height="100%" viewBox="0 0 126 16" fill="currentColor" style="width: 100px; height: auto;">
-                        <path d="M77.0818 6.33333V2.77778H84.4398C86.2572 2.77778 86.8112 3.62222 86.8112 4.55556C86.8112 5.6 86.2572 6.33333 84.4398 6.33333H77.0818ZM74.4223 15.7778H77.0818V8.84444L87.055 15.7778H91.1994L81.2927 8.88889H84.5728C88.3626 8.88889 89.4707 6.93333 89.4707 4.55556C89.4707 2.17778 88.3626 0.222222 84.5728 0.222222H74.4223V15.7778ZM58.7754 15.7778H72.2947V13.2222H61.435V9.22222H71.8736V6.77778H61.435V2.77778H72.206V0.222222H58.7754V15.7778ZM43.3502 2.77778H48.913C52.1045 2.77778 54.3207 4.15556 54.3207 8C54.3207 11.8444 52.1045 13.2222 48.913 13.2222H43.3502V2.77778ZM40.6907 15.7778H48.913C53.6559 15.7778 56.9803 13.7333 56.9803 8C56.9803 2.71111 53.6559 0.222222 48.913 0.222222H40.6907V15.7778ZM35.8149 15.7778H38.4744V0.222222H35.8149V15.7778ZM20.301 15.7778H33.5986V13.4444H22.9605V0.222222H20.301V15.7778ZM9.90672 16C12.1452 16 15.669 15.2444 18.0847 13.7556V6.8H10.1948V9.35556H15.4252V12C14.1398 12.9333 11.8792 13.4444 9.90672 13.4444C5.98392 13.4444 2.65952 11.2889 2.65952 8C2.65952 4.48889 5.98392 2.55556 9.90672 2.55556C11.7019 2.55556 14.4057 3 16.2231 4.62222V1.66667C14.583 0.6 12.0343 0 9.90672 0C4.16658 0 0 3.24444 0 8C0 12.7556 4.16658 16 9.90672 16Z" fill="currentColor"/>
-                        <path d="M113.122 14H113.121C113.096 9.72419 109.668 6.26569 105.443 6.26569C103.698 6.26569 102.09 6.85501 100.801 7.84785C102.254 5.31115 104.445 3.26163 107.075 2C108.669 3.53927 110.826 4.48429 113.202 4.48429C115.575 4.48429 117.731 3.54093 119.325 2.00404C122.027 3.30226 124.264 5.43216 125.714 8.06745C124.382 6.94249 122.669 6.26568 120.8 6.26568C116.574 6.26568 113.146 9.72418 113.122 14Z" fill="currentColor"/>
-                    </svg>
-                </div>
-            </div>
-        </div>
-        
-        <div class="controls">
-            
-            <div class="control-group">
-                <label for="logoSize">Logo Size (0 to 200+ pixels): <span class="value-display" id="sizeValue">100</span></label>
-                <input type="range" id="logoSize" min="0" max="300" value="100">
-            </div>
-
-            <div class="control-group">
-                <label for="logoPositionX">Logo Horizontal Position (-100 to 100): <span class="value-display" id="posXValue">0</span></label>
-                <input type="range" id="logoPositionX" min="-100" max="100" value="0">
-            </div>
-
-            <div class="control-group">
-                <label for="logoPositionY">Logo Vertical Position (-100 to 100): <span class="value-display" id="posYValue">0</span></label>
-                <input type="range" id="logoPositionY" min="-100" max="100" value="0">
-            </div>
-
-            <button onclick="savePFP()">SAVE PFP</button>
-            <button onclick="resetControls()">RESET</button>
-        </div>
+          {/* Transformer for resizing/rotating */}
+          {selectedShapeName === 'goggles' && (
+            <Transformer
+              ref={trRef}
+              enabledAnchors={['top-left', 'top-right', 'bottom-left', 'bottom-right']}
+              boundBoxFunc={(oldBox, newBox) => {
+                // Limit scale down to prevent negative sizes (optional but good practice)
+                if (newBox.width < 5 || newBox.height < 5) {
+                  return oldBox;
+                }
+                return newBox;
+              }}
+            />
+          )}
+        </Layer>
+      </Stage>
+      
+      <p>NOTE: To download, you'll need an additional function to export the Konva Stage to an image format (e.g., `stageRef.current.toDataURL()`).</p>
     </div>
+  );
+}
 
-    <script>
-        // --- JAVASCRIPT LOGIC ---
-        const logoSvg = document.getElementById('logoSvg');
-        const logoSizeInput = document.getElementById('logoSize');
-        const logoPositionXInput = document.getElementById('logoPositionX');
-        const logoPositionYInput = document.getElementById('logoPositionY');
-        const sizeValueSpan = document.getElementById('sizeValue');
-        const posXValueSpan = document.getElementById('posXValue');
-        const posYValueSpan = document.getElementById('posYValue');
-
-        /**
-         * Updates the logo's size and position based on slider values.
-         */
-        function updateLogo() {
-            const size = logoSizeInput.value;
-            const posX = logoPositionXInput.value;
-            const posY = logoPositionYInput.value;
-
-            // Update display values
-            sizeValueSpan.textContent = size;
-            posXValueSpan.textContent = posX;
-            posYValueSpan.textContent = posY;
-
-            // Apply size (width)
-            logoSvg.style.width = `${size}px`;
-            
-            // Apply position (using CSS translate for relative movement)
-            // Note: The positioning is relative to the center of the lens.
-            logoSvg.style.transform = `translate(${posX}px, ${posY}px)`;
-        }
-
-        /**
-         * Simulates the Save PFP function by logging the configuration.
-         * For a real PFP, you would use a library like html2canvas or a backend service.
-         */
-        function savePFP() {
-            const config = {
-                color: '#98FB98',
-                size: logoSizeInput.value,
-                positionX: logoPositionXInput.value,
-                positionY: logoPositionYInput.value
-            };
-            alert('Configuration saved! (Check console for details)\n' + JSON.stringify(config, null, 2));
-            console.log('Final PFP Configuration:', config);
-            // CODE to render and download image would go here (e.g., using html2canvas)
-        }
-        
-        /**
-         * Resets the controls to their initial state.
-         */
-        function resetControls() {
-            logoSizeInput.value = 100;
-            logoPositionXInput.value = 0;
-            logoPositionYInput.value = 0;
-            updateLogo();
-        }
-
-        // Add event listeners to controls
-        logoSizeInput.addEventListener('input', updateLogo);
-        logoPositionXInput.addEventListener('input', updateLogo);
-        logoPositionYInput.addEventListener('input', updateLogo);
-
-        // Initial update when the page loads
-        document.addEventListener('DOMContentLoaded', updateLogo);
-
-        // --- Basic Drag-and-Drop Concept (Alternative to sliders) ---
-        // This is a simple proof-of-concept for the drag functionality on the logo itself.
-        let isDragging = false;
-        let startX, startY;
-        let initialX = 0, initialY = 0;
-
-        logoSvg.addEventListener('mousedown', (e) => {
-            isDragging = true;
-            logoSvg.style.cursor = 'grabbing';
-            // Get the current translation values from the style
-            const style = window.getComputedStyle(logoSvg);
-            const matrix = new WebKitCSSMatrix(style.transform);
-            initialX = matrix.m41;
-            initialY = matrix.m42;
-
-            startX = e.clientX;
-            startY = e.clientY;
-        });
-
-        document.addEventListener('mousemove', (e) => {
-            if (!isDragging) return;
-            
-            e.preventDefault();
-            
-            const dx = e.clientX - startX;
-            const dy = e.clientY - startY;
-
-            // Calculate new position and update slider values
-            const newX = initialX + dx;
-            const newY = initialY + dy;
-            
-            // Update sliders (capped to the slider's range)
-            logoPositionXInput.value = Math.min(100, Math.max(-100, newX));
-            logoPositionYInput.value = Math.min(100, Math.max(-100, newY));
-
-            updateLogo();
-        });
-
-        document.addEventListener('mouseup', () => {
-            if (isDragging) {
-                isDragging = false;
-                logoSvg.style.cursor = 'grab';
-            }
-        });
-
-    </script>
-</body>
-</html>
+export default App;
